@@ -1,111 +1,159 @@
+import React, { useState, useEffect } from 'react';
+import { createUserWithEmailAndPassword } from "firebase/auth";
+import { doc, setDoc } from "firebase/firestore"; 
+import { auth, db } from '../firebaseConfig';
+import { useAuth } from '../AuthContext'; 
 
-import React, { useState } from 'react';
-
-const SignUp: React.FC = () => {
+export default function SignUp() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [userType, setUserType] = useState<'neighbor' | 'business'>('neighbor');
+  const [userType, setUserType] = useState('Neighbor');
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const { currentUser, loading } = useAuth(); 
+
+  useEffect(() => {
+    if (!loading && currentUser) {
+      window.location.href = '/';
+    }
+  }, [currentUser, loading]);
+
+  const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    // In a real app, you'd handle user registration here
-    console.log('Sign up attempt:', { email, password, userType });
-    alert('Sign up functionality is a demo and is not implemented yet.');
+    setError('');
+    setMessage('');
+    if (!email || !password) {
+      setError("Email and Password cannot be empty.");
+      return;
+    }
+    try {
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      const user = userCredential.user;
+      
+      await setDoc(doc(db, "users", user.uid), {
+        uid: user.uid,
+        email: user.email,
+        userType: userType,
+        createdAt: new Date(),
+      });
+      setMessage("Success! Your account has been created. Redirecting...");
+      setTimeout(() => {
+        window.location.href = '/'; 
+      }, 1500); 
+    } catch (err: any) {
+      console.error("Error during sign up:", err);
+      setError(err.message);
+    }
   };
 
+  // --- ডিজাইনের স্টাইল (একবার) ---
+  const formStyle: React.CSSProperties = {
+    padding: '2rem',
+    maxWidth: '500px',
+    margin: '2rem auto',
+    backgroundColor: '#ffffff',
+    borderRadius: '0.5rem',
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
+  };
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '0.75rem',
+    border: '1px solid #d1d5db',
+    borderRadius: '0.375rem',
+    marginTop: '0.5rem',
+    boxSizing: 'border-box'
+  };
+  const labelStyle: React.CSSProperties = {
+    display: 'block',
+    marginBottom: '1rem',
+    fontWeight: '500',
+    color: '#111827',
+  };
+  const buttonStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '0.75rem',
+    backgroundColor: '#2563eb',
+    color: 'white',
+    fontWeight: 'bold',
+    borderRadius: '0.375rem',
+    cursor: 'pointer',
+    border: 'none',
+    marginTop: '1rem'
+  };
+  const radioContainerStyle: React.CSSProperties = {
+    display: 'flex',
+    gap: '1.5rem',
+    marginTop: '0.5rem',
+  };
+  const errorStyle: React.CSSProperties = {
+    color: 'red',
+    marginTop: '1rem',
+  };
+  const messageStyle: React.CSSProperties = {
+    color: 'green',
+    marginTop: '1rem',
+  };
+
+  if (loading || currentUser) {
+    return <div>Loading...</div>; 
+  }
+
   return (
-    <div className="flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8 bg-white p-10 rounded-xl shadow-lg">
-        <div>
-          <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900">
-            Create your account
-          </h2>
-          <p className="mt-2 text-center text-sm text-gray-600">
-            And start receiving local alerts
-          </p>
-        </div>
-        <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
-          <div className="rounded-md shadow-sm -space-y-px">
-            <div>
-              <label htmlFor="email-address" className="sr-only">
-                Email address
-              </label>
+    <div style={formStyle}>
+      <h1 style={{ fontSize: '1.75rem', fontWeight: 'bold', marginBottom: '1.5rem', color: '#111827' }}>
+        Create Your Account
+      </h1>
+      <form onSubmit={handleSignUp}>
+        <label style={labelStyle}>
+          Email
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            style={inputStyle}
+          />
+        </label>
+        <label style={labelStyle}>
+          Password
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••"
+            style={inputStyle}
+          />
+        </label>
+        <label style={labelStyle}>
+          I am a:
+          <div style={radioContainerStyle}>
+            <label>
               <input
-                id="email-address"
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-t-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm"
-                placeholder="Email address"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            <div>
-              <label htmlFor="password" className="sr-only">
-                Password
-              </label>
+                type="radio"
+                name="userType"
+                value="Neighbor"
+                checked={userType === 'Neighbor'}
+                onChange={(e) => setUserType(e.target.value)}
+              /> Neighbor
+            </label>
+            <label>
               <input
-                id="password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                required
-                className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-b-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm"
-                placeholder="Password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
+                type="radio"
+                name="userType"
+                value="Business"
+                checked={userType === 'Business'}
+                onChange={(e) => setUserType(e.target.value)}
+              /> Business
+            </label>
           </div>
-
-          <fieldset className="mt-6">
-            <legend className="block text-sm font-medium text-gray-700">I am a</legend>
-            <div className="mt-2 space-y-2">
-              <div className="flex items-center">
-                <input
-                  id="neighbor"
-                  name="userType"
-                  type="radio"
-                  value="neighbor"
-                  checked={userType === 'neighbor'}
-                  onChange={() => setUserType('neighbor')}
-                  className="focus:ring-blue-500 h-4 w-4 text-blue-600 border-gray-300"
-                />
-                <label htmlFor="neighbor" className="ml-3 block text-sm font-medium text-gray-700">
-                  Neighbor
-                </label>
-              </div>
-              <div className="flex items-center">
-                <input
-                  id="business"
-                  name="userType"
-                  type="radio"
-                  value="business"
-                  checked={userType === 'business'}
-                  onChange={() => setUserType('business')}
-                  className="focus:ring-blue-500 h-4 w-4 text-blue-600 border-gray-300"
-                />
-                <label htmlFor="business" className="ml-3 block text-sm font-medium text-gray-700">
-                  Business
-                </label>
-              </div>
-            </div>
-          </fieldset>
-
-          <div>
-            <button
-              type="submit"
-              className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors"
-            >
-              Create Account
-            </button>
-          </div>
-        </form>
-      </div>
+        </label>
+        <button type="submit" style={buttonStyle}>
+          Create Account
+        </button>
+        {error && <p style={errorStyle}>{error}</p>}
+        {message && <p style={messageStyle}>{message}</p>}
+      </form>
     </div>
   );
-};
-
-export default SignUp;
+}

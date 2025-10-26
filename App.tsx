@@ -1,9 +1,11 @@
+import { AuthProvider } from './AuthContext';
 import React from 'react';
 import Navbar from './components/Navbar';
 import AlertFeed from './components/AlertFeed';
 import Login from './components/Login';
 import SignUp from './components/SignUp';
 import CreateAlert from './components/CreateAlert';
+
 
 const App: React.FC = () => {
   // Simple router based on window.location.pathname
@@ -52,13 +54,13 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="bg-gray-50 min-h-screen font-sans">
-      <Navbar />
-      <main className="container mx-auto px-4 py-8">
+    <AuthProvider>
+      <div>
+        <Navbar />
         {renderComponent()}
-      </main>
-    </div>
+      </div>
+    </AuthProvider>
   );
-};
+}
 
 export default App;

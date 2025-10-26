@@ -1,42 +1,113 @@
 import React from 'react';
+import { useAuth } from '../AuthContext'; // <-- আমাদের বানানো 'ব্রেন'-টাকে ইমপোর্ট করা
+import { signOut } from "firebase/auth";
+import { auth } from '../firebaseConfig'; // <-- আমাদের Firebase config
 
-const Navbar: React.FC = () => {
+// Navbar পেজের জন্য নতুন, হাই-কোয়ালিটি কম্পোনেন্ট
+export default function Navbar() {
+  // 'ব্রেন' থেকে জানাচ্ছি বর্তমানে কোন ইউজার লগইন আছে
+  const { currentUser } = useAuth();
+
+  // লগআউট বাটনে ক্লিক করলে এই ফাংশন-টা কাজ করবে
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      console.log("User logged out");
+      // লগআউট হয়ে গেলে, ইউজার-কে হোম পেজে পাঠিয়ে দেওয়া
+      window.location.href = '/'; // পেজ রিফ্রেশ করে হোম-এ পাঠানো
+    } catch (err) {
+      console.error("Error logging out:", err);
+    }
+  };
+
+  // --- ডিজাইনের স্টাইল (আগের মতোই) ---
+  const navStyle: React.CSSProperties = {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: '1rem 2rem',
+    backgroundColor: 'white',
+    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.05)',
+  };
+
+  const logoStyle: React.CSSProperties = {
+    fontSize: '1.5rem',
+    fontWeight: 'bold',
+    color: '#2563eb', // নীল
+    textDecoration: 'none',
+  };
+
+  const navLinksStyle: React.CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '1.5rem',
+  };
+
+  const linkStyle: React.CSSProperties = {
+    color: '#374151', // ধূসর
+    textDecoration: 'none',
+    fontWeight: '500',
+  };
+
+  const buttonStyle: React.CSSProperties = {
+    padding: '0.5rem 1rem',
+    borderRadius: '0.375rem',
+    fontWeight: '600',
+    cursor: 'pointer',
+    textDecoration: 'none',
+    border: 'none',
+  };
+
+  const primaryButtonStyle: React.CSSProperties = {
+    ...buttonStyle,
+    backgroundColor: '#2563eb', // নীল
+    color: 'white',
+  };
+  
+  const secondaryButtonStyle: React.CSSProperties = {
+    ...buttonStyle,
+    backgroundColor: '#dc2626', // লাল (লগআউট)
+    color: 'white',
+  };
+
+  const greenButtonStyle: React.CSSProperties = {
+    ...buttonStyle,
+    backgroundColor: '#16a34a', // সবুজ
+    color: 'white',
+  };
+
+
   return (
-    <nav className="w-full bg-white shadow-sm p-4 sticky top-0 z-50">
-      <div className="container mx-auto flex justify-between items-center">
-        <a href="/" className="text-2xl font-bold text-blue-600">
-          LocalAlert
-        </a>
-        <div className="hidden md:flex items-center space-x-6">
-          <a href="/" className="text-gray-600 hover:text-blue-600 transition-colors duration-200">
-            Alert Feed
-          </a>
-          <a
-            href="/create"
-            className="px-4 py-2 bg-green-500 text-white rounded-md hover:bg-green-600 transition-colors duration-200 shadow"
-          >
-            Create Alert
-          </a>
-          <a href="/login" className="text-gray-600 hover:text-blue-600 transition-colors duration-200">
-            Login
-          </a>
-          <a
-            href="/signup"
-            className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors duration-200 shadow"
-          >
-            Sign Up
-          </a>
-        </div>
-        <div className="md:hidden">
-          <button className="text-gray-600 hover:text-blue-600">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16m-7 6h7" />
-            </svg>
-          </button>
-        </div>
+    <nav style={navStyle}>
+      <a href="/" style={logoStyle}>
+        LocalAlert
+      </a>
+      <div style={navLinksStyle}>
+        <a href="/feed" style={linkStyle}>Alert Feed</a>
+        <a href="/create" style={greenButtonStyle}>Create Alert</a>
+
+        {/* --- আসল লজিক (Logic) এখানেই --- */}
+        
+        {currentUser ? (
+          // যদি ইউজার লগইন করা থাকে (currentUser আছে)
+          <>
+            {/* আমরা এখানে ইউজারের ইমেল-টাও দেখাতে পারি */}
+            <span style={{ color: '#6b7280' }}>Hello, {currentUser.email}</span>
+            <button onClick={handleLogout} style={secondaryButtonStyle}>
+              Logout
+            </button>
+          </>
+        ) : (
+          // যদি ইউজার লগইন করা না থাকে (currentUser is null)
+          <>
+            <a href="/login" style={linkStyle}>Login</a>
+            <a href="/signup" style={primaryButtonStyle}>
+              Sign Up
+            </a>
+          </>
+        )}
+        
       </div>
     </nav>
   );
-};
-
-export default Navbar;
+}
