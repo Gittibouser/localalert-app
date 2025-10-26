@@ -27,6 +27,14 @@ const categoryStyles: { [key in AlertCategory]: { bg: string; text: string; icon
     bg: 'bg-purple-100', text: 'text-purple-800',
     icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-1.5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clipRule="evenodd" /></svg>
   },
+  [AlertCategory.LOST_FOUND]: {
+    bg: 'bg-orange-100', text: 'text-orange-800',
+    icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-1.5" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clipRule="evenodd" /></svg>
+  },
+  [AlertCategory.BUSINESS_OFFER]: {
+    bg: 'bg-teal-100', text: 'text-teal-800',
+    icon: <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-1.5" viewBox="0 0 20 20" fill="currentColor"><path d="M17.707 9.293a1 1 0 010 1.414l-7 7a1 1 0 01-1.414 0l-7-7A.997.997 0 012 10V5a1 1 0 011-1h5a1 1 0 01.707.293l7 7zM6 6a2 2 0 100-4 2 2 0 000 4z" /></svg>
+  },
 };
 
 const AlertCard: React.FC<AlertCardProps> = ({ alert }) => {
@@ -38,7 +46,7 @@ const AlertCard: React.FC<AlertCardProps> = ({ alert }) => {
         <div className="flex justify-between items-start">
             <div className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold ${style.bg} ${style.text}`}>
                 {style.icon}
-                {alert.category.charAt(0) + alert.category.slice(1).toLowerCase()}
+                {alert.category.charAt(0) + alert.category.slice(1).toLowerCase().replace('_', ' & ')}
             </div>
         </div>
         <h3 className="mt-3 text-xl font-bold text-gray-800">{alert.title}</h3>

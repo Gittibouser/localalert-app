@@ -1,9 +1,9 @@
-
 import React from 'react';
 import Navbar from './components/Navbar';
 import AlertFeed from './components/AlertFeed';
 import Login from './components/Login';
 import SignUp from './components/SignUp';
+import CreateAlert from './components/CreateAlert';
 
 const App: React.FC = () => {
   // Simple router based on window.location.pathname
@@ -43,6 +43,8 @@ const App: React.FC = () => {
         return <Login />;
       case '/signup':
         return <SignUp />;
+      case '/create':
+        return <CreateAlert />;
       case '/':
       default:
         return <AlertFeed />;

@@ -1,4 +1,3 @@
-
 import React from 'react';
 
 const Navbar: React.FC = () => {
@@ -11,6 +10,12 @@ const Navbar: React.FC = () => {
         <div className="hidden md:flex items-center space-x-6">
           <a href="/" className="text-gray-600 hover:text-blue-600 transition-colors duration-200">
             Alert Feed
+          </a>
+          <a
+            href="/create"
+            className="px-4 py-2 bg-green-500 text-white rounded-md hover:bg-green-600 transition-colors duration-200 shadow"
+          >
+            Create Alert
           </a>
           <a href="/login" className="text-gray-600 hover:text-blue-600 transition-colors duration-200">
             Login
