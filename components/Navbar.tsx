@@ -5,18 +5,18 @@ const Navbar: React.FC = () => {
   return (
     <nav className="w-full bg-white shadow-sm p-4 sticky top-0 z-50">
       <div className="container mx-auto flex justify-between items-center">
-        <div className="text-2xl font-bold text-blue-600">
+        <a href="/" className="text-2xl font-bold text-blue-600">
           LocalAlert
-        </div>
+        </a>
         <div className="hidden md:flex items-center space-x-6">
-          <a href="#" className="text-gray-600 hover:text-blue-600 transition-colors duration-200">
+          <a href="/" className="text-gray-600 hover:text-blue-600 transition-colors duration-200">
             Alert Feed
           </a>
-          <a href="#" className="text-gray-600 hover:text-blue-600 transition-colors duration-200">
+          <a href="/login" className="text-gray-600 hover:text-blue-600 transition-colors duration-200">
             Login
           </a>
           <a
-            href="#"
+            href="/signup"
             className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors duration-200 shadow"
           >
             Sign Up
