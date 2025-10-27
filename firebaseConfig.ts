@@ -26,4 +26,7 @@ const db = getFirestore(app);
 const storage = getStorage(app);
 
 // অন্য ফাইল থেকে ব্যবহারের জন্য এগুলোকে এক্সপোর্ট করা
-export { auth, db, storage };
+// ...Firebase initialization code...
+
+export { auth, db, storage }; // <-- আগের export লাইন
+

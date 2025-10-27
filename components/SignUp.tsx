@@ -1,21 +1,35 @@
 import React, { useState, useEffect } from 'react';
 import { createUserWithEmailAndPassword } from "firebase/auth";
-import { doc, setDoc } from "firebase/firestore"; 
-import { auth, db } from '../firebaseConfig';
+import { doc, setDoc } from "firebase/firestore";
+// generateReferralCode ফাংশন-টাকে আর ইমপোর্ট করার দরকার নেই
+import { auth, db } from '../firebaseConfig'; 
 import { useAuth } from '../AuthContext'; 
+
+// --- নতুন: রেফারাল কোড তৈরির ফাংশন-টাকে এখানেই নিয়ে আসা হলো ---
+const generateReferralCode = (length = 6): string => {
+  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let result = '';
+  for (let i = 0; i < length; i++) {
+    result += characters.charAt(Math.floor(Math.random() * characters.length));
+  }
+  return result;
+};
+
 
 export default function SignUp() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [userType, setUserType] = useState('Neighbor');
+  const [referralCode, setReferralCode] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
-  const { currentUser, loading } = useAuth(); 
+  const { currentUser, loading } = useAuth();
 
   useEffect(() => {
     if (!loading && currentUser) {
-      window.location.href = '/';
+      window.location.href = '/'; 
     }
   }, [currentUser, loading]);
 
@@ -23,27 +37,54 @@ export default function SignUp() {
     e.preventDefault();
     setError('');
     setMessage('');
-    if (!email || !password) {
-      setError("Email and Password cannot be empty.");
+    setIsLoading(true);
+
+    if (!email || !password || password.length < 6) {
+      setError("Email and valid Password (min 6 chars) are required.");
+      setIsLoading(false);
       return;
     }
+
     try {
+      // 1. Auth তৈরি হলো (এটা সফল)
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
-      
-      await setDoc(doc(db, "users", user.uid), {
+
+      let generatedCode = null;
+      if (userType === 'Neighbor') {
+        // 2. Neighbour হলে কোড তৈরি হলো
+        generatedCode = generateReferralCode();
+      }
+
+      const userData: any = {
         uid: user.uid,
         email: user.email,
         userType: userType,
         createdAt: new Date(),
-      });
+        // 3. Firestore ডেটা সেভ করার জন্য সম্পূর্ণ ডেটা
+        ...(userType === 'Neighbor' && generatedCode && { myReferralCode: generatedCode }),
+        ...(userType === 'Business' && referralCode && { referredByCode: referralCode.trim().toUpperCase() }),
+        ...(userType === 'Neighbor' && { isVerifiedNeighbor: false, subscriptionEndDate: null, currentTier: 'Level 0' }), // নতুন ডিফল্ট
+        ...(userType === 'Business' && { verificationStatus: 'Unverified', subscriptionEndDate: null, subTier: 'None' }) // নতুন ডিফল্ট
+      };
+
+      // 4. Firestore-এ ডেটা সেভ করা (এখন কোনো বাধা থাকা উচিত নয়)
+      await setDoc(doc(db, "users", user.uid), userData); 
+
       setMessage("Success! Your account has been created. Redirecting...");
       setTimeout(() => {
-        window.location.href = '/'; 
-      }, 1500); 
+        window.location.href = '/';
+      }, 1500);
+
     } catch (err: any) {
       console.error("Error during sign up:", err);
-      setError(err.message);
+      if (err.code === 'auth/email-already-in-use') {
+        setError('This email address is already in use.');
+      } else {
+        setError(`An error occurred: ${err.message}`);
+      }
+    } finally {
+       setIsLoading(false);
     }
   };
 
@@ -79,7 +120,8 @@ export default function SignUp() {
     borderRadius: '0.375rem',
     cursor: 'pointer',
     border: 'none',
-    marginTop: '1rem'
+    marginTop: '1rem',
+    opacity: isLoading ? 0.7 : 1,
   };
   const radioContainerStyle: React.CSSProperties = {
     display: 'flex',
@@ -95,8 +137,9 @@ export default function SignUp() {
     marginTop: '1rem',
   };
 
-  if (loading || currentUser) {
-    return <div>Loading...</div>; 
+
+  if (loading) {
+      return <div>Loading...</div>;
   }
 
   return (
@@ -113,6 +156,7 @@ export default function SignUp() {
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
             style={inputStyle}
+            required
           />
         </label>
         <label style={labelStyle}>
@@ -121,10 +165,13 @@ export default function SignUp() {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
+            placeholder="Minimum 6 characters"
             style={inputStyle}
+            required
+            minLength={6}
           />
         </label>
+
         <label style={labelStyle}>
           I am a:
           <div style={radioContainerStyle}>
@@ -148,9 +195,25 @@ export default function SignUp() {
             </label>
           </div>
         </label>
-        <button type="submit" style={buttonStyle}>
-          Create Account
+
+        {userType === 'Business' && (
+          <label style={labelStyle}>
+            Referral Code (Optional)
+            <input
+              type="text"
+              value={referralCode}
+              onChange={(e) => setReferralCode(e.target.value.trim().toUpperCase())}
+              placeholder="Enter code if you have one"
+              style={inputStyle}
+              maxLength={6}
+            />
+          </label>
+        )}
+
+        <button type="submit" style={buttonStyle} disabled={isLoading}>
+           {isLoading ? 'Creating Account...' : 'Create Account'}
         </button>
+
         {error && <p style={errorStyle}>{error}</p>}
         {message && <p style={messageStyle}>{message}</p>}
       </form>
