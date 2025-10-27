@@ -1,0 +1,157 @@
+import React, { useState, useEffect } from 'react';
+import { useAuth } from '../AuthContext';
+import { db } from '../firebaseConfig';
+import { doc, getDoc, collection, addDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+
+// UserData Interface (শুধু প্রয়োজনীয় ফিল্ড)
+interface UserData {
+    userType?: string;
+    verificationStatus?: string;
+    subscriptionEndDate?: Timestamp | null;
+}
+
+export default function CreateOffer() {
+    // --- Hooks ---
+    const { currentUser, loading: authLoading } = useAuth();
+    const [userData, setUserData] = useState<UserData | null>(null);
+    const [loading, setLoading] = useState(true); // Combined Loading
+    const [error, setError] = useState('');
+    const [message, setMessage] = useState('');
+    const [isSubmitting, setIsSubmitting] = useState(false);
+
+    // Form State
+    const [offerTitle, setOfferTitle] = useState('');
+    const [offerDescription, setOfferDescription] = useState('');
+    const [pointsRequired, setPointsRequired] = useState<number | ''>('');
+    const [expiryDate, setExpiryDate] = useState(''); // Store as YYYY-MM-DD
+    // --- End Hooks ---
+
+    // Fetch User Data (Check eligibility)
+    useEffect(() => {
+        const checkEligibility = async () => {
+            if (currentUser) {
+                setLoading(true); setError('');
+                try {
+                    const userDocRef = doc(db, "users", currentUser.uid);
+                    const docSnap = await getDoc(userDocRef);
+                    if (docSnap.exists()) {
+                        const data = docSnap.data() as UserData;
+                        setUserData(data);
+                        const isActiveSub = !!(data.subscriptionEndDate && data.subscriptionEndDate.toDate() > new Date());
+                        // Must be Business, Location Verified, and Subscribed
+                        if (data.userType !== 'Business') {
+                            setError("Only Business accounts can create offers.");
+                        } else if (data.verificationStatus !== 'Location Verified') {
+                            setError("Your business location must be verified first.");
+                        } else if (!isActiveSub) {
+                            setError("An active subscription is required to create offers.");
+                        }
+                    } else { setError("User profile not found."); }
+                } catch (err: any) { setError(`Failed to check eligibility: ${err.message}`); }
+                finally { setLoading(false); }
+            } else { setLoading(false); setError("Please log in."); }
+        };
+        if (!authLoading) { checkEligibility(); }
+    }, [currentUser, authLoading]);
+
+    // Handle Form Submission
+    const handleCreateOffer = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setError(''); setMessage('');
+
+        // Double check eligibility based on current state
+        const isActiveSub = !!(userData?.subscriptionEndDate && userData.subscriptionEndDate.toDate() > new Date());
+        if (!currentUser || userData?.userType !== 'Business' || userData?.verificationStatus !== 'Location Verified' || !isActiveSub) {
+            setError("You are not eligible to create offers. Check status."); return;
+        }
+        if (!offerTitle || !offerDescription || pointsRequired === '' || pointsRequired <= 0) {
+            setError("Offer Title, Description, and Points Required (> 0) are mandatory."); return;
+        }
+
+        setIsSubmitting(true);
+        try {
+            const offerData: any = {
+                businessId: currentUser.uid,
+                businessEmail: currentUser.email,
+                title: offerTitle.trim(),
+                description: offerDescription.trim(),
+                pointsRequired: Number(pointsRequired),
+                createdAt: serverTimestamp(),
+                isActive: true,
+                ...(expiryDate && { expiryDate: Timestamp.fromDate(new Date(expiryDate)) })
+            };
+            const docRef = await addDoc(collection(db, "offers"), offerData);
+            setMessage(`Success! Offer "${offerTitle}" created (ID: ${docRef.id}).`);
+            // Reset form
+            setOfferTitle(''); setOfferDescription(''); setPointsRequired(''); setExpiryDate('');
+        } catch (err: any) { setError(`Failed to create offer: ${err.message}`); }
+        finally { setIsSubmitting(false); }
+    };
+
+    // --- Style Definitions (Only ONCE) ---
+    const pageStyle: React.CSSProperties = { maxWidth: '700px', margin: '3rem auto', padding: '2rem', backgroundColor: '#ffffff', borderRadius: '0.75rem', boxShadow: '0 6px 15px rgba(0, 0, 0, 0.08)' };
+    const headingStyle: React.CSSProperties = { fontSize: '1.8rem', fontWeight: 'bold', color: '#1f2937', marginBottom: '1.5rem', borderBottom: '1px solid #e5e7eb', paddingBottom: '0.75rem' };
+    const formStyle: React.CSSProperties = { marginTop: '1.5rem' };
+    const inputStyle: React.CSSProperties = { width: '100%', padding: '0.75rem', border: '1px solid #d1d5db', borderRadius: '0.375rem', marginTop: '0.5rem', boxSizing: 'border-box' };
+    const labelStyle: React.CSSProperties = { display: 'block', marginBottom: '1.5rem', fontWeight: '500', color: '#111827' };
+    const buttonStyle: React.CSSProperties = { width: '100%', padding: '0.8rem', backgroundColor: '#1d4ed8', color: 'white', fontWeight: 'bold', borderRadius: '0.375rem', cursor: 'pointer', border: 'none', marginTop: '1.5rem', opacity: isSubmitting ? 0.7 : 1 };
+    const infoTextStyle: React.CSSProperties = { fontSize: '0.9rem', color: '#6b7280', marginBottom: '1.5rem', backgroundColor: '#eff6ff', padding: '0.8rem', borderRadius: '0.3rem', borderLeft: '4px solid #3b82f6'};
+    const requiredMarkerStyle: React.CSSProperties = { color: 'red', marginLeft: '0.2rem' };
+    const errorStyle: React.CSSProperties = { color: 'red', marginTop: '1rem', fontWeight: '500', backgroundColor: '#fee2e2', padding: '0.8rem', borderRadius: '0.3rem' };
+    const messageStyle: React.CSSProperties = { color: 'green', marginTop: '1rem', fontWeight: '500', backgroundColor: '#dcfce7', padding: '0.8rem', borderRadius: '0.3rem' };
+    const loadingStyle: React.CSSProperties = { textAlign: 'center', color: '#6b7280', margin: '2rem 0' };
+    // --- Styles End ---
+
+    // Loading / Auth / Eligibility Check
+    if (authLoading || loading) { return <div style={loadingStyle}>Loading eligibility...</div>; }
+    if (!currentUser) { return <div style={{...loadingStyle, color: 'orange'}}>Please log in. <a href="/login">Login</a></div>; }
+
+    // Show eligibility error if conditions not met after loading
+    if (error && !message) { // Show eligibility errors more prominently
+        return (
+            <div style={pageStyle}>
+                <h1 style={headingStyle}>Create Point Offer</h1>
+                <p style={errorStyle}>{error}</p>
+                <p style={{...infoTextStyle, backgroundColor:'transparent', borderLeft:'none', marginTop:'1rem'}}>Go to your <a href="/profile" style={{color: '#2563eb', fontWeight:'bold'}}>Profile</a> to subscribe or complete verification.</p>
+            </div>
+        );
+    }
+    // Handle case where user data failed to load entirely but no specific error set
+    if (!userData && !error) { return <div style={loadingStyle}>Could not load user data.</div>; }
+
+
+    // Render the form if eligible (error is empty means eligible)
+    return (
+        <div style={pageStyle}>
+            <h1 style={headingStyle}>Create New Point Offer</h1>
+            <p style={infoTextStyle}>Create offers that Neighbour users can redeem using their earned points.</p>
+
+            <form onSubmit={handleCreateOffer} style={formStyle}>
+                <label style={labelStyle}>
+                    Offer Title <span style={requiredMarkerStyle}>*</span>
+                    <input type="text" value={offerTitle} onChange={(e) => setOfferTitle(e.target.value)} placeholder="e.g., 10% Off Total Bill" style={inputStyle} required />
+                </label>
+                <label style={labelStyle}>
+                    Offer Description <span style={requiredMarkerStyle}>*</span>
+                    <textarea rows={3} value={offerDescription} onChange={(e) => setOfferDescription(e.target.value)} placeholder="e.g., Valid on purchases above ₹200, one use per customer" style={{...inputStyle, minHeight: '80px'}} required />
+                </label>
+                <label style={labelStyle}>
+                    Points Required <span style={requiredMarkerStyle}>*</span>
+                    <input type="number" value={pointsRequired} onChange={(e) => setPointsRequired(e.target.value === '' ? '' : Math.max(1, Number(e.target.value)))} /* Ensure positive */ placeholder="e.g., 100" style={inputStyle} required min="1" step="1"/>
+                </label>
+                <label style={labelStyle}>
+                    Expiry Date (Optional)
+                    <input type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} style={inputStyle} min={new Date().toISOString().split('T')[0]} />
+                </label>
+
+                <button type="submit" style={buttonStyle} disabled={isSubmitting}>
+                    {isSubmitting ? 'Creating Offer...' : 'Create Offer'}
+                </button>
+
+                {/* Show general submission error or success message */}
+                {error && <p style={errorStyle}>{error}</p>}
+                {message && <p style={messageStyle}>{message}</p>}
+            </form>
+        </div>
+    );
+}

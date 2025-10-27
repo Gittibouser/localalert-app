@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { db } from '../firebaseConfig'; 
-import { collection, getDocs, query, orderBy, where, Timestamp, Query } from "firebase/firestore"; 
+import React, { useState, useEffect, useCallback } from 'react';
+import { db } from '../firebaseConfig';
+import { collection, getDocs, query, orderBy, where, Timestamp, Query, GeoPoint } from "firebase/firestore"; // GeoPoint লাগবে
+import { doc, setDoc, getDoc, serverTimestamp as firestoreServerTimestamp } from "firebase/firestore"; // Feedback-এর জন্য
+import { useAuth } from '../AuthContext';
 
-// --- নতুন: ডেটাবেস-এর কাঠামোতে imageUrl যোগ করা হলো ---
+// --- Alert Interface (GeoPoint সহ) ---
 interface Alert {
   id: string;
   title: string;
@@ -10,203 +12,258 @@ interface Alert {
   category: string;
   authorEmail: string;
   createdAt: Timestamp;
-  imageUrl?: string; // <-- নতুন: ছবি (optional)
+  imageUrl?: string;
+  areaName?: string;
+  cityTown?: string;
+  location?: GeoPoint; // Firestore GeoPoint
+  helpfulVotes?: number;
+  falseVotes?: number;
 }
 
-// --- একটা সিঙ্গেল অ্যালার্ট কার্ড দেখানোর জন্য কম্পোনেন্ট (আপডেট করা হলো) ---
-const AlertCard: React.FC<Alert> = ({ title, description, category, authorEmail, createdAt, imageUrl }) => {
-  const date = createdAt ? createdAt.toDate().toLocaleString() : 'Loading...';
-  const getCategoryStyle = (cat: string) => {
-    // ... (এই ফাংশন-টা অপরিবর্তিত আছে) ...
-    switch (cat.toLowerCase()) {
-      case 'safety':
-        return { icon: '🛡️', color: '#be123c' }; // Red
-      case 'traffic':
-        return { icon: '🚗', color: '#ca8a04' }; // Yellow
-      case 'community':
-        return { icon: '👥', color: '#1d4ed8' }; // Blue
-      case 'business offer':
-        return { icon: '💰', color: '#059669' }; // Green
-      case 'lost & found':
-        return { icon: '🔍', color: '#7c3aed' }; // Purple
-      default:
-        return { icon: '🔔', color: '#525252' }; // Gray
-    }
-  };
-  const style = getCategoryStyle(category);
+// --- Haversine দূরত্ব গণনার ফাংশন (শুধুমাত্র একবার) ---
+function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const R = 6371; // Earth radius in km
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    const distance = R * c;
+    return distance;
+}
 
-  // --- কার্ডের ডিজাইন (অপরিবর্তিত) ---
-  const cardStyle: React.CSSProperties = {
-    backgroundColor: 'white',
-    border: '1px solid #e5e7eb',
-    borderRadius: '0.5rem',
-    padding: '1.5rem',
-    marginBottom: '1.5rem',
-    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.03)',
-  };
-  const headerStyle: React.CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.5rem',
-    color: style.color,
-    fontWeight: '600',
-    fontSize: '0.9rem',
-  };
-  const titleStyle: React.CSSProperties = {
-    fontSize: '1.25rem',
-    fontWeight: 'bold',
-    color: '#111827',
-    marginTop: '0.75rem',
-  };
-  const descriptionStyle: React.CSSProperties = {
-    color: '#374151',
-    marginTop: '0.5rem',
-    lineHeight: '1.6',
-  };
-  const footerStyle: React.CSSProperties = {
-    fontSize: '0.8rem',
-    color: '#6b7280',
-    marginTop: '1rem',
-    borderTop: '1px solid #f3f4f6',
-    paddingTop: '1rem',
-  };
-  // --- নতুন: ছবির স্টাইল ---
-  const imageStyle: React.CSSProperties = {
-    width: '100%',
-    height: 'auto',
-    borderRadius: '0.375rem',
-    marginTop: '1rem',
-    border: '1px solid #f3f4f6',
-  };
-
-
-  return (
-    <div style={cardStyle}>
-      <div style={headerStyle}>
-        <span>{style.icon}</span>
-        <span>{category}</span>
-      </div>
-      <h3 style={titleStyle}>{title}</h3>
-      <p style={descriptionStyle}>{description}</p>
-      
-      {/* --- নতুন: যদি ছবির URL থাকে, তাহলে ছবিটা দেখাও --- */}
-      {imageUrl && (
-        <img src={imageUrl} alt={title} style={imageStyle} />
-      )}
-      
-      <div style={footerStyle}>
-        Posted by {authorEmail} on {date}
-      </div>
-    </div>
-  );
-};
-
-
-// --- প্রধান অ্যালার্ট ফিড কম্পোনেন্ট (এই কোড-টা অপরিবর্তিত আছে) ---
-export default function AlertFeed() {
-  const [alerts, setAlerts] = useState<Alert[]>([]); 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [filterCategory, setFilterCategory] = useState('All'); 
-
-  useEffect(() => {
-    const fetchAlerts = async () => {
-      setLoading(true); 
-      try {
-        const alertsCollection = collection(db, "alerts");
-        let q: Query; 
-        if (filterCategory === 'All') {
-          q = query(alertsCollection, orderBy("createdAt", "desc"));
-        } else {
-          q = query(
-            alertsCollection,
-            where("category", "==", filterCategory),
-            orderBy("createdAt", "desc")
-          );
+// --- AlertCard Component (শুধুমাত্র একবার, এখানেই) ---
+const AlertCard: React.FC<Alert & { onFeedbackSubmit: (alertId: string, message: string) => void }> =
+ ({ id, title, description, category, authorEmail, createdAt, imageUrl, areaName, cityTown, location, onFeedbackSubmit }) => {
+    const date = createdAt ? createdAt.toDate().toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short'}) : 'Loading...';
+    const getCategoryStyle = (cat: string) => { /* ... Style logic ... */
+         switch (cat.toLowerCase()) {
+            case 'safety': return { icon: '🛡️', color: '#be123c' };
+            case 'traffic': return { icon: '🚗', color: '#ca8a04' };
+            case 'community': return { icon: '👥', color: '#1d4ed8' };
+            case 'business offer': return { icon: '💰', color: '#059669' };
+            case 'lost & found': return { icon: '🔍', color: '#7c3aed' };
+            default: return { icon: '🔔', color: '#52525b' };
         }
-        const querySnapshot = await getDocs(q);
-        const alertsData = querySnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        } as Alert));
-        setAlerts(alertsData);
-      } catch (err: any) {
-        console.error("Error fetching alerts: ", err);
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
     };
-    fetchAlerts();
-  }, [filterCategory]); 
+    const style = getCategoryStyle(category);
+    const { currentUser } = useAuth(); // Needs AuthContext
+    const [feedbackMessageLocal, setFeedbackMessageLocal] = useState(''); // Local message state for card
 
-  // --- ডিজাইনের স্টাইল (অপরিবর্তিত) ---
-  const containerStyle: React.CSSProperties = {
-    maxWidth: '800px',
-    margin: '2rem auto',
-    padding: '0 1rem',
-  };
-  const headingStyle: React.CSSProperties = {
-    fontSize: '2.25rem',
-    fontWeight: 'bold',
-    color: '#111827',
-    marginBottom: '1.5rem',
-    textAlign: 'center'
-  };
-  const filterContainerStyle: React.CSSProperties = {
-    display: 'flex',
-    justifyContent: 'center',
-    gap: '0.75rem',
-    marginBottom: '2rem',
-    flexWrap: 'wrap'
-  };
-  const filterButtonStyle: React.CSSProperties = {
-    padding: '0.5rem 1rem',
-    borderRadius: '2rem',
-    border: '1px solid #d1d5db',
-    backgroundColor: 'white',
-    color: '#374151',
-    cursor: 'pointer',
-    fontWeight: '500',
-  };
-  const activeFilterButtonStyle: React.CSSProperties = {
-    ...filterButtonStyle,
-    backgroundColor: '#2563eb',
-    color: 'white',
-    borderColor: '#2563eb',
-  };
+    const handleFeedback = async (voteType: 'helpful' | 'false') => {
+        let message = '';
+        setFeedbackMessageLocal(''); // Clear previous local message
+        if (!currentUser) { alert("Please log in."); return; }
+        if (!id) { message = 'Error: Cannot submit.'; onFeedbackSubmit(id, message); return; }
 
-  const categories = ['All', 'Safety', 'Community', 'Business Offer', 'Lost & Found'];
+        const feedbackRef = doc(db, "alerts", id, "feedback", currentUser.uid);
+        try {
+            const feedbackSnap = await getDoc(feedbackRef);
+            if (feedbackSnap.exists()) { message = "Already voted."; }
+            else { await setDoc(feedbackRef, { userId: currentUser.uid, vote: voteType, votedAt: firestoreServerTimestamp() }); message = `Feedback (${voteType}) submitted!`; }
+        } catch (error: any) { message = `Failed: ${error.message}`; }
+        setFeedbackMessageLocal(message); // Show message locally on the card
+        onFeedbackSubmit(id, message); // Inform parent (optional, maybe for global message)
+        // Clear local message after a delay
+        setTimeout(() => setFeedbackMessageLocal(''), 4000);
+    };
 
-  return (
-    <div style={containerStyle}>
-      <h1 style={headingStyle}>Live Alerts Near You</h1>
-      
-      <div style={filterContainerStyle}>
-        {categories.map(category => (
-          <button
-            key={category}
-            onClick={() => setFilterCategory(category)}
-            style={filterCategory === category ? activeFilterButtonStyle : filterButtonStyle}
-          >
-            {category === 'All' ? 'All Alerts' : category}
-          </button>
-        ))}
-      </div>
-      
-      {loading && <p style={{textAlign: 'center'}}>Loading alerts...</p>}
-      {error && <p style={{color: 'red', textAlign: 'center'}}>Error: {error}</p>}
-      {!loading && alerts.length === 0 && (
-        <p style={{textAlign: 'center', color: '#6b7280'}}>
-          No alerts found for this category.
-        </p>
-      )}
+    // --- AlertCard Styles (Only Once) ---
+    const cardStyle: React.CSSProperties = { backgroundColor: 'white', border: '1px solid #e5e7eb', borderRadius: '0.5rem', padding: '1.5rem', marginBottom: '1.5rem', boxShadow: '0 2px 4px rgba(0, 0, 0, 0.03)'};
+    const headerStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.5rem', color: style.color, fontWeight: '600', fontSize: '0.9rem' };
+    const titleStyle: React.CSSProperties = { fontSize: '1.25rem', fontWeight: 'bold', color: '#111827', marginTop: '0.75rem' };
+    const descriptionStyle: React.CSSProperties = { color: '#374151', marginTop: '0.5rem', lineHeight: '1.6', whiteSpace: 'pre-wrap' };
+    const locationStyle: React.CSSProperties = { fontSize: '0.8rem', color: '#6b7280', marginTop: '0.75rem', fontWeight: '500' };
+    const footerStyle: React.CSSProperties = { fontSize: '0.8rem', color: '#6b7280', marginTop: '1rem', borderTop: '1px solid #f3f4f6', paddingTop: '1rem' };
+    const imageStyle: React.CSSProperties = { width: '100%', maxWidth: '100%', height: 'auto', borderRadius: '0.375rem', marginTop: '1rem', border: '1px solid #f3f4f6', objectFit: 'cover' };
+    const feedbackContainerStyle: React.CSSProperties = { marginTop: '1rem', display: 'flex', gap: '1rem', alignItems: 'center' };
+    const feedbackButtonStyle: React.CSSProperties = { padding: '0.3rem 0.8rem', borderRadius: '1rem', border: '1px solid #d1d5db', backgroundColor: '#f9fafb', color: '#374151', cursor: 'pointer', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.3rem', transition: 'background-color 0.2s' };
+    const helpfulButtonStyle: React.CSSProperties = { ...feedbackButtonStyle, borderColor: '#34d399', color: '#065f46'};
+    const falseButtonStyle: React.CSSProperties = { ...feedbackButtonStyle, borderColor: '#fca5a5', color: '#b91c1c'};
+    const feedbackMessageCardStyle: React.CSSProperties = { fontSize: '0.8rem', fontStyle: 'italic', color: '#6b7280', marginLeft: '1rem'}; // Style for local message
 
-      <div>
-        {alerts.map(alert => (
-          <AlertCard key={alert.id} {...alert} />
-        ))}
-      </div>
-    </div>
-  );
+    return (
+        <div style={cardStyle}>
+            <div style={headerStyle}> <span>{style.icon}</span> <span>{category}</span> </div>
+            <h3 style={titleStyle}>{title}</h3>
+            <p style={descriptionStyle}>{description}</p>
+            {(areaName || cityTown) && ( <p style={locationStyle}> 📍 Location: {areaName}{cityTown ? `, ${cityTown}` : ''} </p> )}
+            {imageUrl && ( <img src={imageUrl} alt={title} style={imageStyle} /> )}
+            {currentUser && (
+                <div style={feedbackContainerStyle}>
+                    <button onClick={() => handleFeedback('helpful')} style={helpfulButtonStyle} title="Mark helpful">👍 Helpful</button>
+                    <button onClick={() => handleFeedback('false')} style={falseButtonStyle} title="Mark false">👎 False Alert</button>
+                    {/* Show local feedback message */}
+                    {feedbackMessageLocal && <span style={feedbackMessageCardStyle}>{feedbackMessageLocal}</span>}
+                </div>
+            )}
+            <div style={footerStyle}> Posted by {authorEmail} on {date} </div>
+        </div>
+    );
+};
+// --- End AlertCard Component ---
+
+
+// --- AlertFeed Component (Main Logic) ---
+export default function AlertFeed() {
+    const [allAlerts, setAllAlerts] = useState<Alert[]>([]);
+    const [filteredAlerts, setFilteredAlerts] = useState<Alert[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [filterCategory, setFilterCategory] = useState('All');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [locationFilter, setLocationFilter] = useState('');
+    const [myZoneActive, setMyZoneActive] = useState(false);
+    const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+    const [locationError, setLocationError] = useState('');
+    const [isFetchingLocation, setIsFetchingLocation] = useState(false);
+    const [cardFeedbackMessages, setCardFeedbackMessages] = useState<Record<string, string>>({}); // For global messages if needed
+
+    // --- Geolocation Fetch Function (Defined only ONCE here) ---
+    const fetchUserLocation = useCallback(() => {
+        setLocationError('');
+        setUserLocation(null);
+        if (!navigator.geolocation) {
+            setLocationError("Geolocation not supported.");
+            setMyZoneActive(false);
+            return;
+        }
+        setIsFetchingLocation(true);
+        console.log("Requesting user location..."); // Debug log
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                const coords = { lat: position.coords.latitude, lng: position.coords.longitude };
+                setUserLocation(coords);
+                console.log("User location fetched:", coords); // Debug log
+                setIsFetchingLocation(false);
+                setLocationError(''); // Clear error on success
+            },
+            (err) => {
+                console.error("Error getting user location:", err);
+                let msg = `Location error: ${err.message}.`;
+                if (err.code === 1) msg = "Location permission denied.";
+                else if (err.code === 2) msg = "Location unavailable.";
+                else if (err.code === 3) msg = "Location request timed out.";
+                setLocationError(msg);
+                setMyZoneActive(false); // Turn off My Zone on error
+                setIsFetchingLocation(false);
+            },
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+    }, []); // Empty dependency array means this function is created once
+    // --- End fetchUserLocation ---
+
+    // My Zone Toggle Function
+    const handleMyZoneToggle = () => {
+        const nextState = !myZoneActive;
+        setMyZoneActive(nextState);
+        if (nextState) {
+            fetchUserLocation(); // Fetch location when turning ON
+        } else {
+            setUserLocation(null); // Clear location when turning OFF
+            setLocationError(''); // Clear error when turning OFF
+        }
+    };
+
+    // Fetch all alerts on initial load
+    useEffect(() => {
+        const fetchAllAlerts = async () => { setLoading(true); setError(''); try { const q = query(collection(db, "alerts"), orderBy("createdAt", "desc")); const querySnapshot = await getDocs(q); const alertsData = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Alert)); setAllAlerts(alertsData); setFilteredAlerts(alertsData); } catch (err: any) { setError(`Failed to load alerts: ${err.message}`); } finally { setLoading(false); } }; fetchAllAlerts();
+    }, []);
+
+    // Apply filters when dependencies change
+    useEffect(() => {
+        let currentAlerts = [...allAlerts];
+        const myZoneRadiusKm = 3;
+
+        // Apply My Zone filter first if active and location available
+        if (myZoneActive && userLocation) {
+            console.log(`Filtering within ${myZoneRadiusKm}km of`, userLocation);
+            currentAlerts = currentAlerts.filter(alert => {
+                if (alert.location?.latitude && alert.location?.longitude) {
+                    const distance = calculateDistance(
+                        userLocation.lat, userLocation.lng,
+                        alert.location.latitude, alert.location.longitude
+                    );
+                    return distance <= myZoneRadiusKm;
+                }
+                return false; // Exclude alerts without location data in My Zone mode
+            });
+            console.log(`Found ${currentAlerts.length} alerts within radius.`);
+        }
+        // Apply other filters only if My Zone is OFF
+        else {
+            if (filterCategory !== 'All') {
+                currentAlerts = currentAlerts.filter(alert => alert.category === filterCategory);
+            }
+            if (locationFilter) {
+                const locQuery = locationFilter.toLowerCase().trim();
+                currentAlerts = currentAlerts.filter(alert =>
+                    (alert.areaName && alert.areaName.toLowerCase().includes(locQuery)) ||
+                    (alert.cityTown && alert.cityTown.toLowerCase().includes(locQuery))
+                );
+            }
+        }
+
+        // Apply Search Query Filter (always applies after other filters)
+        if (searchQuery) {
+            const queryText = searchQuery.toLowerCase().trim();
+            currentAlerts = currentAlerts.filter(alert =>
+                alert.title.toLowerCase().includes(queryText) ||
+                alert.description.toLowerCase().includes(queryText)
+            );
+        }
+
+        setFilteredAlerts(currentAlerts);
+
+    }, [allAlerts, myZoneActive, userLocation, filterCategory, locationFilter, searchQuery]); // Dependencies for filtering
+
+
+    // Callback for feedback messages (optional, can be removed if local card message is enough)
+    const handleCardFeedback = (alertId: string, message: string) => {
+        console.log(`Feedback on ${alertId}: ${message}`); // Log feedback result
+        // setCardFeedbackMessages(prev => ({ ...prev, [alertId]: message }));
+        // setTimeout(() => { setCardFeedbackMessages(prev => ({ ...prev, [alertId]: '' })); }, 4000);
+    };
+
+    // --- Style definitions for AlertFeed (Only Once) ---
+    const containerStyle: React.CSSProperties = { maxWidth: '800px', margin: '2rem auto', padding: '0 1rem' };
+    const headingStyle: React.CSSProperties = { fontSize: '2.25rem', fontWeight: 'bold', color: '#111827', marginBottom: '1.5rem', textAlign: 'center' };
+    const searchContainerStyle: React.CSSProperties = { marginBottom: '1rem', display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' };
+    const searchInputStyle: React.CSSProperties = { flexGrow: 1, minWidth: '200px', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '2px solid #e5e7eb', fontSize: '1rem' };
+    const locationInputStyle: React.CSSProperties = { ...searchInputStyle, flexGrow: 0.5, minWidth: '150px' };
+    const zoneButtonStyle: React.CSSProperties = { padding: '0.75rem 1rem', borderRadius: '0.5rem', border: `2px solid ${myZoneActive ? '#16a34a' : '#e5e7eb'}`, backgroundColor: myZoneActive ? '#dcfce7' : 'white', color: myZoneActive ? '#15803d' : '#4b5563', cursor: isFetchingLocation ? 'wait' : 'pointer', fontWeight: '600', height: 'calc(1.5rem + 1.5rem + 4px)' };
+    const filterContainerStyle: React.CSSProperties = { display: 'flex', justifyContent: 'center', gap: '0.75rem', marginBottom: '2rem', flexWrap: 'wrap' };
+    const filterButtonStyle: React.CSSProperties = { padding: '0.5rem 1rem', borderRadius: '2rem', border: '1px solid #d1d5db', backgroundColor: 'white', color: '#374151', cursor: 'pointer', fontWeight: '500' };
+    const activeFilterButtonStyle: React.CSSProperties = { ...filterButtonStyle, backgroundColor: '#2563eb', color: 'white', borderColor: '#2563eb' };
+    const loadingErrorStyle: React.CSSProperties = { textAlign: 'center', color: '#6b7280', marginTop: '2rem', fontStyle: 'italic' };
+    const locationErrorStyle: React.CSSProperties = { color: 'red', fontSize: '0.8rem', fontWeight: '500', marginLeft: 'auto', textAlign: 'right', flexBasis: '100%' /* Ensure it takes full width if needed */};
+    // --- Styles End ---
+
+    const categories = ['All', 'Safety', 'Community', 'Business Offer', 'Lost & Found'];
+
+    return (
+        <div style={containerStyle}>
+            <h1 style={headingStyle}>Live Alerts Near You</h1>
+            <div style={searchContainerStyle}>
+                <input type="text" placeholder="Search alerts..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} style={searchInputStyle} />
+                <input type="text" placeholder="Filter Area/City" value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)} style={locationInputStyle} disabled={myZoneActive} />
+                <button onClick={handleMyZoneToggle} style={zoneButtonStyle} disabled={isFetchingLocation}> {isFetchingLocation ? 'Finding...' : (myZoneActive ? 'My Zone 🟢 (3km)' : 'My Zone ⚪')} </button>
+                {/* Location error now spans full width below inputs if needed */}
+                {locationError && <span style={locationErrorStyle}>{locationError}</span>}
+            </div>
+            <div style={filterContainerStyle}>
+                {categories.map(category => ( <button key={category} onClick={() => setFilterCategory(category)} style={filterCategory === category ? activeFilterButtonStyle : filterButtonStyle} disabled={myZoneActive}>{category === 'All' ? 'All Alerts' : category}</button> ))}
+            </div>
+            {loading && <p style={loadingErrorStyle}>Loading alerts...</p>}
+            {error && <p style={{ ...loadingErrorStyle, color: 'red' }}>Error: {error}</p>}
+            {!loading && filteredAlerts.length === 0 && <p style={loadingErrorStyle}>No alerts found matching current filters.</p>}
+            <div>
+                {!loading && filteredAlerts.map(alert => ( <AlertCard key={alert.id} {...alert} onFeedbackSubmit={handleCardFeedback} /> ))}
+                {/* Global feedback messages if needed */}
+                {/* {Object.entries(cardFeedbackMessages)... } */}
+            </div>
+        </div>
+    );
 }
