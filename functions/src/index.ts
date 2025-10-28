@@ -160,3 +160,77 @@ export const awardpointonalertcreate = onDocumentCreated("alerts/{alertId}", asy
 // #############################################################
 // ### নতুন ফাংশন শেষ ###
 // #############################################################
+// --- নতুন: Signup Logic Cloud Function (callable) ---
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { FieldValue } from "firebase-admin/firestore";
+
+/**
+ * Callable Function: Handles user signup logic on the server to bypass client-side permission issues.
+ * This is the ultimate fix for the "User profile data not found" error on live deployment.
+ */
+export const createuserprofile = onCall(async (request) => {
+    logger.info("createuserprofile called.", request.data);
+
+    // 1. Authentication Check (must be logged in to call this function)
+    if (!request.auth || !request.auth.uid) {
+        throw new HttpsError("unauthenticated", "The function must be called by an authenticated user.");
+    }
+    const { email, userType, referralCode } = request.data;
+    const uid = request.auth.uid;
+    const userRef = db.collection("users").doc(uid);
+
+    try {
+        // 2. Check if the user document already exists
+        const userDoc = await userRef.get();
+        if (userDoc.exists) {
+            // Already set up, return early
+            return { status: "ALREADY_EXISTS" };
+        }
+        
+        // 3. Prepare Data (Server-side logic)
+        let generatedCode: string | null = null;
+        if (userType === 'Neighbor') {
+            // Generate referral code (logic is simple string generation for now)
+            const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+            let result = '';
+            for (let i = 0; i < 6; i++) {
+                result += characters.charAt(Math.floor(Math.random() * characters.length));
+            }
+            generatedCode = result;
+        }
+
+        const userData: any = {
+            uid: uid,
+            email: email,
+            userType: userType,
+            createdAt: FieldValue.serverTimestamp(), // Server timestamp
+            // Neighbour Specific
+            ...(userType === 'Neighbor' && {
+                myReferralCode: generatedCode,
+                isVerifiedNeighbor: false,
+                walletBalance: 0,
+                pointsBalance: 0,
+                activeReferredBusinesses: 0,
+                currentTierLevel: 0,
+                earningSuspended: false,
+            }),
+            // Business Specific
+            ...(userType === 'Business' && {
+                verificationStatus: 'Unverified',
+                referredByCode: referralCode?.trim().toUpperCase() || null,
+                subTier: 'None',
+            }),
+            subscriptionEndDate: null,
+        };
+
+        // 4. Save to Firestore (Guaranteed by the server)
+        await userRef.set(userData);
+        logger.info(`Profile created successfully on server for user: ${uid}`, { uid, userType });
+
+        return { status: "SUCCESS" };
+
+    } catch (error) {
+        logger.error(`Error in createuserprofile for UID ${uid}:`, error);
+        throw new HttpsError("internal", "Failed to save profile data on server.");
+    }
+}); // --- createuserprofile Function শেষ ---

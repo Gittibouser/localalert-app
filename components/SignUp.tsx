@@ -1,45 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { createUserWithEmailAndPassword } from "firebase/auth";
-import { doc, setDoc, Timestamp } from "firebase/firestore"; // Timestamp লাগবে UserData-র জন্য
-import { auth, db } from '../firebaseConfig'; // generateReferralCode এখানে নেই
+// Firestore imports আর দরকার নেই, কারণ আমরা Cloud Function ব্যবহার করছি
+import { auth } from '../firebaseConfig'; 
 import { useAuth } from '../AuthContext';
+// Cloud Functions SDK-এর জন্য নতুন ইমপোর্ট
+import { getFunctions, httpsCallable } from "firebase/functions";
 
-// --- রেফারাল কোড তৈরির ফাংশন (ফাইলের ভেতরে) ---
-const generateReferralCode = (length = 6): string => {
-  console.log("[Signup Func] Generating referral code..."); // Debug
-  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  let result = '';
-  for (let i = 0; i < length; i++) {
-    result += characters.charAt(Math.floor(Math.random() * characters.length));
-  }
-  console.log("[Signup Func] Generated code:", result); // Debug
-  return result;
-};
 
-// --- UserData Interface (এখানে ডিফাইন করা হলো) ---
+// UserData Interface (শুধু সাইন-আপের সময় চেক করার জন্য)
 interface UserData {
-    uid: string;
-    email: string | null;
-    userType: string;
-    createdAt: Timestamp; // Changed from Date to Timestamp
-    myReferralCode?: string;
-    referredByCode?: string;
-    isVerifiedNeighbor?: boolean;
-    subscriptionEndDate?: Timestamp | null;
-    walletBalance?: number;
-    activeReferredBusinesses?: number;
-    currentTierLevel?: number;
-    verificationStatus?: string; // For Businesses
-    subTier?: string; // Business Sub Tier
-    earningSuspended?: boolean; // For suspension
-    suspensionReason?: string;
-    // Add any other fields you expect in your user document
+    userType?: string;
+    subscriptionEndDate?: any; // Simple type for this file
 }
-// --- UserData Interface শেষ ---
 
 
 export default function SignUp() {
-  // --- Hooks (একদম উপরে) ---
+  // --- Hooks ---
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [userType, setUserType] = useState('Neighbor');
@@ -48,94 +24,65 @@ export default function SignUp() {
   const [message, setMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const { currentUser, loading: authLoading } = useAuth();
-  // --- Hooks শেষ ---
+  // --- End Hooks ---
 
-  // Redirect if already logged in
+  // Initialize Cloud Functions
+  const functions = getFunctions();
+  const callCreateProfile = httpsCallable(functions, 'createuserprofile'); // <-- নতুন ফাংশনকে ডাকা
+
+
+  // Redirect if already logged in (আগের মতোই)
   useEffect(() => {
     if (!authLoading && currentUser) {
       window.location.href = '/';
     }
   }, [currentUser, authLoading]);
 
-  // Handle Signup Logic
+  // Handle Signup Logic (বদলে গেল)
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(''); setMessage(''); setIsLoading(true);
-    console.log("[Signup Handle] Signup process started...");
 
-    // Basic Validation
-    if (!email || !password) {
-      setError("Email and Password cannot be empty."); setIsLoading(false); return;
+    if (!email || !password || password.length < 6) {
+      setError("Email and valid Password (min 6 chars) are required."); setIsLoading(false); return;
     }
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters long."); setIsLoading(false); return;
-    }
-    console.log("[Signup Handle] Validation passed. UserType:", userType);
 
     try {
-      // 1. Create Auth User
-      console.log("[Signup Handle] Attempting Auth Create...");
+      // 1. Create Auth User (Authentication-এ ইউজার তৈরি করা, আগের মতোই)
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
-      console.log("[Signup Handle] Auth user created:", user.uid);
 
-      // 2. Prepare Firestore Data
-      let generatedCode: string | null = null;
-      if (userType === 'Neighbor') {
-        generatedCode = generateReferralCode(); // Generate code only for neighbors
+      // 2. Call Cloud Function to create the Firestore profile (সার্ভারকে ডেটা তৈরির নির্দেশ)
+      const result = await callCreateProfile({
+          email: user.email,
+          userType: userType,
+          referralCode: referralCode.trim()
+      });
+
+      if ((result.data as any).status !== 'SUCCESS' && (result.data as any).status !== 'ALREADY_EXISTS') {
+           throw new Error("Server failed to create profile data.");
       }
-
-      // Explicitly define all fields for the UserData type
-      const userData: UserData = {
-        uid: user.uid,
-        email: user.email,
-        userType: userType,
-        createdAt: Timestamp.now(), // Use Firestore Timestamp here
-        // Conditional fields - ensure undefined is not accidentally passed
-        ...(userType === 'Neighbor' && generatedCode && { myReferralCode: generatedCode }),
-        ...(userType === 'Business' && referralCode.trim() && { referredByCode: referralCode.trim().toUpperCase() }),
-        ...(userType === 'Neighbor' && { isVerifiedNeighbor: false, subscriptionEndDate: null, walletBalance: 0, activeReferredBusinesses: 0, currentTierLevel: 0, earningSuspended: false }),
-        ...(userType === 'Business' && { verificationStatus: 'Unverified', subscriptionEndDate: null, subTier: 'None' })
-      };
-      console.log("[Signup Handle] UserData prepared:", JSON.stringify(userData));
-
-      // 3. Save to Firestore
-      console.log("[Signup Handle] Attempting Firestore setDoc for user:", user.uid);
-      const userDocRef = doc(db, "users", user.uid);
-      await setDoc(userDocRef, userData);
-      console.log("[Signup Handle] Firestore setDoc SUCCESSFUL for user:", user.uid);
 
       setMessage("Success! Account created. Redirecting...");
       setTimeout(() => { window.location.href = '/'; }, 1500);
 
-    } catch (authOrFirestoreError: any) {
-      console.error("[Signup Handle] ERROR:", authOrFirestoreError); // Log the full error
-      if (authOrFirestoreError.code?.startsWith('auth/')) { // Check if it's an Auth error
-          if (authOrFirestoreError.code === 'auth/email-already-in-use') {
-              setError('This email address is already in use.');
-          } else if (authOrFirestoreError.code === 'auth/weak-password') {
-              setError('Password should be at least 6 characters.');
-          } else {
-              setError(`Authentication Error: ${authOrFirestoreError.message}`);
-          }
-      } else { // Assume Firestore or other error
-          setError(`Failed to save profile data: ${authOrFirestoreError.message}. Account created, please contact support.`);
-          // IMPORTANT: Consider deleting the Auth user here if Firestore fails,
-          // or implement a retry mechanism, or admin alert.
-          // For now, we inform the user.
-          // Example (Needs careful implementation):
-          // if (userCredential?.user) {
-          //    try { await deleteUser(userCredential.user); console.log("Auth user deleted due to Firestore failure."); }
-          //    catch (deleteError) { console.error("Failed to delete auth user after Firestore error:", deleteError); }
-          // }
+    } catch (error: any) {
+      console.error("[Signup] Final Error:", error);
+      // Handle different error types
+      if (error.code === 'auth/email-already-in-use') {
+          setError('This email address is already in use.');
+      } else if (error.code === 'internal') { // Error from our Cloud Function
+           setError(`Server Error: Failed to save profile. Please contact support.`);
+      } else {
+          setError(`Error creating account: ${error.message}`);
       }
     } finally {
        setIsLoading(false);
-       console.log("[Signup Handle] Signup process finished.");
     }
   };
 
-  // --- Style definitions (Only Once) ---
+
+  // --- Style definitions (আগের মতোই) ---
   const formStyle: React.CSSProperties = { padding: '2rem', maxWidth: '500px', margin: '2rem auto', backgroundColor: '#ffffff', borderRadius: '0.5rem', boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)' };
   const inputStyle: React.CSSProperties = { width: '100%', padding: '0.75rem', border: '1px solid #d1d5db', borderRadius: '0.375rem', marginTop: '0.5rem', boxSizing: 'border-box' };
   const labelStyle: React.CSSProperties = { display: 'block', marginBottom: '1rem', fontWeight: '500', color: '#111827' };
@@ -147,22 +94,15 @@ export default function SignUp() {
   // --- Styles End ---
 
   if (authLoading) { return <div style={loadingOverlayStyle}>Loading...</div>; }
-  // Redirect is handled by useEffect if currentUser exists
 
   return (
     <div style={formStyle}>
-      <h1 style={{ fontSize: '1.75rem', fontWeight: 'bold', marginBottom: '1.5rem', color: '#111827' }}>
-        Create Your Account
-      </h1>
+      <h1 style={{ fontSize: '1.75rem', fontWeight: 'bold', marginBottom: '1.5rem', color: '#111827' }}>Create Your Account</h1>
       <form onSubmit={handleSignUp}>
         {/* Email */}
-        <label style={labelStyle}> Email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" style={inputStyle} required />
-        </label>
+        <label style={labelStyle}> Email <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" style={inputStyle} required /> </label>
         {/* Password */}
-        <label style={labelStyle}> Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 6 characters" style={inputStyle} required minLength={6} />
-        </label>
+        <label style={labelStyle}> Password <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 6 characters" style={inputStyle} required minLength={6} /> </label>
         {/* User Type Radio */}
         <label style={labelStyle}> I am a:
           <div style={radioContainerStyle}>
