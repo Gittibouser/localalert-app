@@ -52,36 +52,15 @@ export default function SignUp() {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
 
-      // 2. Call Cloud Function to create the Firestore profile (সার্ভারকে ডেটা তৈরির নির্দেশ)
-      const result = await callCreateProfile({
+      // 2. Call Cloud Function to create the Firestore profile
+      await callCreateProfile({
           email: user.email,
           userType: userType,
           referralCode: referralCode.trim()
       });
 
-      if ((result.data as any).status !== 'SUCCESS' && (result.data as any).status !== 'ALREADY_EXISTS') {
-        throw new Error("Server failed to create profile data.");
-      }
-
-      setMessage("Account created successfully! Verifying profile...");
-
-      // Poll for the user document to exist
-      const userDocRef = doc(db, "users", user.uid);
-      let attempts = 0;
-      const poll = setInterval(async () => {
-        const docSnap = await getDoc(userDocRef);
-        attempts++;
-        if (docSnap.exists()) {
-          clearInterval(poll);
-          setMessage("Profile verified! Redirecting...");
-          window.location.href = '/profile';
-        } else if (attempts > 10) {
-          clearInterval(poll);
-          setError("Could not verify profile creation. Please try logging in again.");
-          setIsLoading(false); // Stop loading on failure
-        }
-      }, 1000);
-
+      setMessage("Account created successfully! Redirecting...");
+      window.location.href = '/profile';
     } catch (error: any) {
       console.error("[Signup] Final Error:", error);
       // Handle different error types
