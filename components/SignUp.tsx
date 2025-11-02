@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { createUserWithEmailAndPassword } from "firebase/auth";
-// Firestore imports আর দরকার নেই, কারণ আমরা Cloud Function ব্যবহার করছি
-import { auth } from '../firebaseConfig'; 
+// Firestore imports for polling
+import { doc, getDoc } from "firebase/firestore";
+import { auth, db } from '../firebaseConfig';
 import { useAuth } from '../AuthContext';
 // Cloud Functions SDK-এর জন্য নতুন ইমপোর্ট
 import { getFunctions, httpsCallable } from "firebase/functions";
@@ -30,13 +31,12 @@ export default function SignUp() {
   const functions = getFunctions();
   const callCreateProfile = httpsCallable(functions, 'createuserprofile'); // <-- নতুন ফাংশনকে ডাকা
 
-
-  // Redirect if already logged in (আগের মতোই)
+  // Redirect if already logged in (but not during the signup process)
   useEffect(() => {
-    if (!authLoading && currentUser) {
+    if (!authLoading && currentUser && !isLoading) {
       window.location.href = '/';
     }
-  }, [currentUser, authLoading]);
+  }, [currentUser, authLoading, isLoading]);
 
   // Handle Signup Logic (বদলে গেল)
   const handleSignUp = async (e: React.FormEvent) => {
@@ -60,11 +60,27 @@ export default function SignUp() {
       });
 
       if ((result.data as any).status !== 'SUCCESS' && (result.data as any).status !== 'ALREADY_EXISTS') {
-           throw new Error("Server failed to create profile data.");
+        throw new Error("Server failed to create profile data.");
       }
 
-      setMessage("Success! Account created. Redirecting...");
-      setTimeout(() => { window.location.href = '/'; }, 1500);
+      setMessage("Account created successfully! Verifying profile...");
+
+      // Poll for the user document to exist
+      const userDocRef = doc(db, "users", user.uid);
+      let attempts = 0;
+      const poll = setInterval(async () => {
+        const docSnap = await getDoc(userDocRef);
+        attempts++;
+        if (docSnap.exists()) {
+          clearInterval(poll);
+          setMessage("Profile verified! Redirecting...");
+          window.location.href = '/profile';
+        } else if (attempts > 10) {
+          clearInterval(poll);
+          setError("Could not verify profile creation. Please try logging in again.");
+          setIsLoading(false); // Stop loading on failure
+        }
+      }, 1000);
 
     } catch (error: any) {
       console.error("[Signup] Final Error:", error);
@@ -76,8 +92,7 @@ export default function SignUp() {
       } else {
           setError(`Error creating account: ${error.message}`);
       }
-    } finally {
-       setIsLoading(false);
+      setIsLoading(false); // Stop loading on error
     }
   };
 
