@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Navbar from './components/Navbar';
 import AlertFeed from './components/AlertFeed';
 import Login from './components/Login';
-import SignUp from './components/Signup'; // Ensure the filename matches (Signup or SignUp)
+import SignUp from './components/SignUp'; // Ensure the filename matches (Signup or SignUp)
 import CreateAlert from './components/CreateAlert';
 import ProfilePage from './components/ProfilePage';
 import BusinessVerification from './components/BusinessVerification';
