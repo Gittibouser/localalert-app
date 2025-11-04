@@ -1,0 +1,7 @@
+{
+  "name": "LocalAlert",
+  "description": "A hyperlocal community hub that provides real-time alerts and information about your local area, powered by Gemini.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}

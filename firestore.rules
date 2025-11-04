@@ -1,0 +1,41 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // "alerts" কালেকশন
+    match /alerts/{alertId} {
+      // যে কেউ (লগইন করা বা না করা) অ্যালার্ট দেখতে পাবে (get, list)।
+      allow list, get: if true;
+      
+      // শুধুমাত্র লগইন করা ইউজাররাই নতুন অ্যালার্ট তৈরি করতে পারবে।
+      allow create: if request.auth != null;
+
+      // "feedback" সাব-কালেকশন
+      match /feedback/{userId} {
+        // ইউজারকে নিজের ভোট চেক (get) করার এবং তৈরি (create) করার পারমিশন দিন
+        allow get, create: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // "users" কালেকশন
+    match /users/{userId} {
+      // শুধুমাত্র লগইন করা ইউজার তার নিজের প্রোফাইল দেখতে বা আপডেট করতে পারবে।
+      allow get, update: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // "offers" কালেকশন
+    match /offers/{offerId} {
+      // Business User তৈরি করতে পারবে (CreateOffer.tsx)
+      allow create: if request.auth != null;
+      
+      // Logged-in User অফার দেখতে/লিস্ট করতে পারবে (RedeemOffer.tsx, MyOffers.tsx)
+      allow list, get: if request.auth != null;
+      
+      // শুধুমাত্র সার্ভার (Cloud Function) রিডিম লগ তৈরি করতে পারবে।
+      match /redemptions/{userId} {
+      	allow read, write: if false; 
+      }
+    }
+  }
+}
