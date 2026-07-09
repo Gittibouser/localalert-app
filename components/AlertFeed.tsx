@@ -276,16 +276,16 @@ export default function AlertFeed() {
                 console.error("Error getting user location:", err);
                 let msg = `Location error: ${err.message}.`;
                 if (err.code === 1) msg = "Location permission denied.";
-                else if (err.code === 2) msg = "Location unavailable.";
-                else if (err.code === 3) msg = "Location request timed out (20s)."; 
+                else if (err.code === 2) msg = "Location unavailable. Try turning on GPS.";
+                else if (err.code === 3) msg = "Taking too long on Mobile Data. Please wait or move near a window."; 
                 setLocationError(msg);
                 setMyZoneActive(false); 
                 setIsFetchingLocation(false);
             },
             { 
-                enableHighAccuracy: true,   
-                timeout: 15000,           
-                maximumAge: 60000         
+                enableHighAccuracy: true,   // নিখুঁত লোকেশনের জন্য 
+                timeout: 35000,           // ৩৫ সেকেন্ড সময় দেওয়া হলো (যাতে মোবাইল ডেটাতেও কাজ করে)
+                maximumAge: 300000        // ৫ মিনিট পর্যন্ত পুরনো লোকেশন ক্যাশে সেভ রাখবে
             }
         );
     }, []);

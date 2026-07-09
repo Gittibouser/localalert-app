@@ -76,12 +76,13 @@ export default function CreateOffer() {
         try {
             // Using secure serverless backend to enforce limits and create alerts natively
             const offerData: any = {
-                title: offerTitle.trim(),
-                description: offerDescription.trim(),
-                pointsRequired: Number(pointsRequired),
-                isActive: true,
-                ...(expiryDate && { expiryDate: expiryDate }) // YYYY-MM-DD string
-            };
+                 title: offerTitle.trim(),
+                 description: offerDescription.trim(),
+                 pointsRequired: Number(pointsRequired),
+                 isActive: true,
+                 businessId: currentUser.uid, // <-- এই নতুন লাইনটি অবশ্যই যুক্ত করতে হবে
+              ...(expiryDate && { expiryDate: expiryDate })
+  };
 
             const createOfferFn = httpsCallable(functions, 'createOffer');
             await createOfferFn(offerData);
@@ -132,18 +133,16 @@ export default function CreateOffer() {
     const formStyle: React.CSSProperties = { marginTop: '1.5rem' };
 
     const inputStyle: React.CSSProperties = {
-        width: '100%',
-        padding: '0.75rem',
-        border: `1px solid ${borderLight}`, // <-- Dynamic
-        borderRadius: '0.375rem',
-        marginTop: '0.5rem',
-        boxSizing: 'border-box',
-        backgroundColor: inputBG, // <-- Dynamic
-        color: textPrimary, // <-- Dynamic
-        '::placeholder': {
-            color: textSecondary,
-        }
-    };
+    width: '100%',
+    padding: '0.75rem',
+    border: `1px solid ${borderLight}`, 
+    borderRadius: '0.375rem',
+    marginTop: '0.5rem',
+    boxSizing: 'border-box',
+    backgroundColor: inputBG, 
+    color: textPrimary,
+    // '::placeholder' ব্লকটি এখান থেকে মুছে ফেলা হয়েছে
+};
 
     const labelStyle: React.CSSProperties = {
         display: 'block',

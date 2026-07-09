@@ -18,6 +18,8 @@ interface UserData {
     currentTierLevel?: string;
     verificationStatus?: string; // Business
     subTier?: string; // Business
+    earningSuspended?: boolean; // <-- Ei line ta notun add korte hobe
+
 }
 
 export default function ProfilePage() {
@@ -298,8 +300,13 @@ export default function ProfilePage() {
     if (error && !userData) { return <div style={{ ...loadingErrorStyle, color: 'red' }}>Error: {error}</div>; }
     if (!userData) { return <div style={loadingErrorStyle}>Could not load profile data.</div>; }
 
-    // Derived states
-    const isNeighborSubscribed = !!(userData.userType === 'Neighbor' && userData.isVerifiedNeighbor && userData.subscriptionEndDate && userData.subscriptionEndDate.toDate() > new Date());
+// Derived states
+    // --- Subscription Logic ---
+    const now = new Date();
+    const hasValidSubscription = userData?.subscriptionEndDate && userData.subscriptionEndDate.toDate() > now;
+    const isSuspended = userData?.earningSuspended === true;
+    const isNeighborSubscribed = hasValidSubscription && !isSuspended;
+// --------------------------
     const isBusinessSubscribed = !!(userData.userType === 'Business' && userData.subscriptionEndDate && userData.subscriptionEndDate.toDate() > new Date());
     const canBusinessVerify = isBusinessSubscribed && userData.verificationStatus === 'Unverified';
     const isBusinessVerifiedAndSubscribed = isBusinessSubscribed && userData.verificationStatus === 'Location Verified'; 
@@ -397,8 +404,26 @@ export default function ProfilePage() {
                 <>
                     <h2 style={sectionHeadingStyle}>Neighbour Details, Wallet & Points</h2>
                     <div style={infoRowStyle}> <span style={labelStyle}>Your Referral Code:</span> <span style={referralCodeStyle}>{userData.myReferralCode || 'N/A'}</span> </div>
-                    <div style={infoRowStyle}> <span style={labelStyle}>Subscription (₹10/mo):</span> <span style={valueStyle}>{isNeighborSubscribed ? `Verified ✅ (Active until: ${subEndDateString})` : 'Inactive / Not Verified ❌'}</span> </div>
-                    {!isNeighborSubscribed && ( <button onClick={() => handleSimulateSubscription('Neighbor')} style={subscribeButtonStyle} disabled={isSubscribing}>{isSubscribing ? 'Processing...' : 'Subscribe Now (₹10/month)'}</button> )}
+                    <div style={infoRowStyle}> 
+                        <span style={labelStyle}>Subscription (₹10/mo):</span> 
+                        <span style={valueStyle}>
+                            {isNeighborSubscribed ? (
+                                <span style={{ color: isDark ? '#34d399' : '#059669', fontWeight: 'bold' }}>
+                                    Active & Verified ✅ (Until: {subEndDateString})
+                                </span>
+                            ) : (
+                                <span style={{ color: isDark ? '#f87171' : '#dc2626', fontWeight: 'bold' }}>
+                                    {isSuspended ? 'Suspended / Cancelled ❌' : 'Inactive / Not Verified ❌'}
+                                </span>
+                            )}
+                        </span> 
+                    </div>
+                    
+                    {!isNeighborSubscribed && ( 
+                        <button onClick={() => handleSimulateSubscription('Neighbor')} style={subscribeButtonStyle} disabled={isSubscribing}>
+                            {isSubscribing ? 'Processing...' : 'Subscribe Now (₹10/month)'}
+                        </button> 
+                    )}
 
                     {/* Wallet & Points */}
                     <div style={infoRowStyle}> <span style={labelStyle}>Points Balance:</span> <span style={pointsBalanceValueStyle} title="Earn points by posting alerts!"> {formattedPoints} </span> </div>
@@ -454,16 +479,25 @@ export default function ProfilePage() {
                     </div>
 
                     {/* Tier Info */}
+                    {/* Tier Info - Updated to always show referrals */}
                     <div style={tierInfoStyle}>
+                         <p>Active Referred Businesses: <strong>{userData.activeReferredBusinesses ?? 0}</strong></p> 
+                         <p>Current Earning Tier: <strong>{userData.currentTierLevel}</strong></p>
+                         <p>Current Earning Rate: <strong>{earningRateString}</strong></p>
+                         
                          {isNeighborSubscribed ? ( 
-                            <> 
-                                <p>Active Referred Businesses: {userData.activeReferredBusinesses ?? 0}</p> 
-                                <p>Current Earning Tier: <strong>{userData.currentTierLevel}</strong></p>
-                                <p>Current Earning Rate: <strong>{earningRateString}</strong></p>
-                                <p style={{fontSize: '0.8rem', color: textMuted, marginTop: '0.5rem'}}>*Cash earnings apply for the first 100 posts per month. After that, 5 points per post.</p>
-                            </> 
+                            <p style={{fontSize: '0.8rem', color: textMuted, marginTop: '0.5rem'}}>
+                                *Cash earnings apply for the first 100 posts per month. After that, 5 points per post.
+                            </p> 
                          ) : ( 
-                            <p>Subscribe (₹10/mo) and get verified to start earning cash.</p> 
+                            <div style={{marginTop: '0.75rem', padding: '0.75rem', backgroundColor: isDark ? '#450a0a' : '#fee2e2', borderRadius: '0.375rem'}}>
+                                <p style={{color: isDark ? '#fca5a5' : '#b91c1c', fontWeight: 'bold', margin: 0, fontSize: '0.95rem'}}>
+                                    ⚠️ Action Required!
+                                </p>
+                                <p style={{color: isDark ? '#f87171' : '#991b1b', margin: '0.25rem 0 0 0', fontSize: '0.85rem'}}>
+                                    You have {userData.activeReferredBusinesses ?? 0} active referrals! Subscribe now (₹10/mo) and get verified to unlock your real cash earnings per post.
+                                </p>
+                            </div>
                          )}
                     </div>
 

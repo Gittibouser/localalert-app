@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../AuthContext'; // <-- *** Notun: useAuth import kora holo ***
 import { db } from '../firebaseConfig';
 import { collection, query, where, getDocs, Timestamp, orderBy, onSnapshot } from 'firebase/firestore';
-import { QRCodeCanvas } from 'qrcode.react'; // QR কোড জেনারেটর
+import { QRCodeCanvas } from 'qrcode.react';
 
 // Offer Interface (অপরিবর্তিত)
 interface Offer {
