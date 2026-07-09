@@ -1,0 +1,68 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // "alerts" Collection
+    match /alerts/{alertId} {
+      allow list, get: if true;
+      
+      // Security fix: Sorasori database theke create kora bondho kora holo. 
+      // Ekhon sudhu Cloud Function (createAlert) diyei post hobe.
+      allow create: if false;
+
+      // "feedback" Sub-collection
+      match /feedback/{userId} {
+        allow get, create: if isOwner(userId);
+      }
+    }
+
+    // "users" Collection
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      
+      // Restrict update. Explicitly DENY client-side updates to critical fields.
+      allow update: if isOwner(userId)
+                    && (!request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                      'walletBalance', 
+                      'pointsBalance', 
+                      'currentTierLevel', 
+                      'activeReferredBusinesses', 
+                      'isVerifiedNeighbor', 
+                      'monthlyPostCount', 
+                      'userType',
+                      'earningSuspended',
+                      'subscriptionEndDate',
+                      'monthlyPostYearMonth'
+                    ]));
+    }
+
+    // "offers" Collection
+    match /offers/{offerId} {
+      // Security fix: Sorasori database theke create kora bondho kora holo.
+      // Ekhon sudhu Cloud Function (createOffer) diyei offer toiri hobe.
+      allow create: if false;
+      
+      // Logged-in Users can view offers
+      allow list, get: if isAuthenticated();
+      
+      // Only server (Cloud Function) can create redemption logs
+      match /redemptions/{userId} {
+      	allow read, write: if false; 
+      }
+    }
+  }
+}
